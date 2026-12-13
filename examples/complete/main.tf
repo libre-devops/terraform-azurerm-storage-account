@@ -19,7 +19,7 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
 }
@@ -27,7 +27,7 @@ module "rg" {
 # Destination for the storage account metrics.
 module "log_analytics" {
   source  = "libre-devops/log-analytics-workspace/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -92,7 +92,7 @@ module "storage" {
 # the per-service sub-resources, so this setting ships metrics only).
 module "diagnostics" {
   source  = "libre-devops/diagnostic-settings/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   log_analytics_workspace_id = module.log_analytics.workspace_ids[local.law_name]
 

@@ -34,9 +34,9 @@ public endpoint is reachable only from allow-listed IPs/subnets). Set `public_ne
 false` and add a private endpoint for full isolation. Ship logs/metrics via the `diagnostic-settings`
 module. The resource group is passed by id.
 
-> The deprecated inline `queue_properties` and `static_website` blocks (removed in azurerm v5.0) are out
-> of scope; their dedicated `azurerm_storage_account_queue_properties` / `_static_website` resources are
-> data-plane and clash with a deny-by-default network rule set. Configure them separately if needed.
+> azurerm 5 removed the inline `queue_properties` and `static_website` blocks, and they are out of
+> scope here; their dedicated `azurerm_storage_account_queue_properties` / `_static_website` resources
+> are data-plane and clash with a deny-by-default network rule set. Configure them separately if needed.
 
 To manage the firewall **outside** this module (with the
 [`storage-account-network-rules`](https://registry.terraform.io/modules/libre-devops/storage-account-network-rules/azurerm)
@@ -50,7 +50,7 @@ standalone resource with perpetual diffs. An explicit `network_rules = null` doe
 ```hcl
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -65,6 +65,22 @@ module "storage" {
   }
 }
 ```
+
+## Upgrading from 4.x
+
+This release needs azurerm `>= 5.0.0, < 6.0.0`. azurerm 5 registers no resource providers by default,
+so the calling stack's provider block should list what it needs, for example
+`resource_providers_to_register = ["Microsoft.Storage"]`.
+
+Two inputs follow azurerm 5's changes to `azurerm_storage_account`:
+
+| 4.x | 5.x |
+|-----|-----|
+| `customer_managed_key.managed_hsm_key_id` | `customer_managed_key.key_vault_key_id`, which takes the managed HSM key's id too. The old key is still declared only so that a value fails the plan, rather than Terraform dropping it without a word. |
+| `min_tls_version = "TLS1_0"` or `"TLS1_1"` | `"TLS1_2"`, the default and the only value azurerm 5 accepts. |
+
+azurerm 5 also defaults `allow_nested_items_to_be_public` to `false`; the module has always set it
+explicitly (default `false`), so a plan does not change.
 
 ## Examples
 

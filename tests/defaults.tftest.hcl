@@ -121,3 +121,55 @@ run "rejects_invalid_tls" {
 
   expect_failures = [var.storage_accounts]
 }
+
+# azurerm 5 no longer accepts TLS1_0 or TLS1_1, so the module rejects them before the provider does.
+run "rejects_tls_versions_azurerm_5_removed" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { min_tls_version = "TLS1_1" } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+# azurerm 5 removed customer_managed_key.managed_hsm_key_id in favour of key_vault_key_id. The key
+# is still declared so that a 4.x value fails the plan rather than being dropped without a word.
+run "rejects_the_4x_managed_hsm_key_id" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stbad" = {
+        identity = { type = "UserAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"] }
+        customer_managed_key = {
+          user_assigned_identity_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"
+          managed_hsm_key_id        = "https://hsm-ldo-uks-tst-001.managedhsm.azure.net/keys/cmk"
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "customer_managed_key_reaches_account" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst003" = {
+        identity = { type = "UserAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"] }
+        customer_managed_key = {
+          user_assigned_identity_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"
+          key_vault_key_id          = "https://kv-ldo-uks-tst-001.vault.azure.net/keys/cmk"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = one(azurerm_storage_account.this["stldoukstst003"].customer_managed_key).key_vault_key_id == "https://kv-ldo-uks-tst-001.vault.azure.net/keys/cmk"
+    error_message = "customer_managed_key.key_vault_key_id should reach the account."
+  }
+}

@@ -49,7 +49,6 @@ resource "azurerm_storage_account" "this" {
     for_each = each.value.customer_managed_key != null ? [each.value.customer_managed_key] : []
     content {
       key_vault_key_id          = customer_managed_key.value.key_vault_key_id
-      managed_hsm_key_id        = customer_managed_key.value.managed_hsm_key_id
       user_assigned_identity_id = customer_managed_key.value.user_assigned_identity_id
     }
   }

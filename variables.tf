@@ -32,8 +32,13 @@ variable "storage_accounts" {
     network_rules = null does NOT do this (Terraform replaces a null optional attribute with its
     default, so the deny-by-default block would still be rendered).
 
-    NOTE: the inline queue_properties and static_website blocks are deprecated on azurerm_storage_account
-    (removed in provider v5.0), and their replacements (azurerm_storage_account_queue_properties /
+    customer_managed_key takes the key's id as key_vault_key_id, which azurerm 5 requires. The 4.x
+    managed_hsm_key_id is still declared only so that a value fails the plan: azurerm 5 removed it in
+    favour of key_vault_key_id. min_tls_version takes only TLS1_2, as azurerm 5 no longer accepts
+    TLS1_0 or TLS1_1.
+
+    NOTE: azurerm 5 removed the inline queue_properties and static_website blocks from
+    azurerm_storage_account, and their replacements (azurerm_storage_account_queue_properties /
     azurerm_storage_account_static_website) are data-plane resources that clash with a deny-by-default
     network rule set, so they are intentionally out of scope here; configure them separately when needed.
   EOT
@@ -71,7 +76,9 @@ variable "storage_accounts" {
     customer_managed_key = optional(object({
       user_assigned_identity_id = string
       key_vault_key_id          = optional(string)
-      managed_hsm_key_id        = optional(string)
+      # Removed in azurerm 5.0.0. Kept only so that a 4.x value fails loudly: Terraform drops
+      # undeclared keys without a word, which would plan the key away.
+      managed_hsm_key_id = optional(string)
     }))
 
     manage_network_rules = optional(bool, true)
@@ -233,8 +240,13 @@ variable "storage_accounts" {
   }
 
   validation {
-    condition     = alltrue([for s in values(var.storage_accounts) : contains(["TLS1_0", "TLS1_1", "TLS1_2"], s.min_tls_version)])
-    error_message = "Each min_tls_version must be TLS1_0, TLS1_1, or TLS1_2 (TLS1_2 recommended)."
+    condition     = alltrue([for s in values(var.storage_accounts) : contains(["TLS1_2"], s.min_tls_version)])
+    error_message = "Each min_tls_version must be TLS1_2: azurerm 5 no longer accepts TLS1_0 or TLS1_1."
+  }
+
+  validation {
+    condition     = alltrue([for s in values(var.storage_accounts) : s.customer_managed_key == null ? true : s.customer_managed_key.managed_hsm_key_id == null])
+    error_message = "customer_managed_key.managed_hsm_key_id was removed in azurerm 5: give the managed HSM key's id as customer_managed_key.key_vault_key_id instead."
   }
 
   validation {
