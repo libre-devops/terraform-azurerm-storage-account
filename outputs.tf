@@ -1,3 +1,17 @@
+output "container_ids" {
+  description = "Map of \"<account>/<container>\" to the container's resource id."
+  value       = { for k, c in azurerm_storage_container.this : k => c.id }
+}
+
+output "containers" {
+  description = "Map of \"<account>/<container>\" to { id, name, storage_account_id }, for passing a container where its account is needed too."
+  value = { for k, c in azurerm_storage_container.this : k => {
+    id                 = c.id
+    name               = c.name
+    storage_account_id = c.storage_account_id
+  } }
+}
+
 output "encryption_scope_ids" {
   description = "Map of \"<account>|<scope>\" to the encryption scope id."
   value       = { for k, s in azurerm_storage_encryption_scope.this : k => s.id }

@@ -173,3 +173,230 @@ run "customer_managed_key_reaches_account" {
     error_message = "customer_managed_key.key_vault_key_id should reach the account."
   }
 }
+
+# Containers are keyed "<account>/<container>", private by default, and created on the account by id
+# (the management plane form, which needs no network path to the account).
+run "creates_containers_keyed_by_account_and_name" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst004" = {
+        public_network_access_enabled = false
+        containers = {
+          "deployments" = {}
+          "logs-archive" = {
+            metadata = { purpose = "archive" }
+          }
+        }
+      }
+      "stldoukstst005" = {
+        containers = {
+          "deployments" = {}
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_storage_container.this) == 3
+    error_message = "Three containers should be planned across the two accounts."
+  }
+
+  assert {
+    condition     = toset(keys(output.container_ids)) == toset(["stldoukstst004/deployments", "stldoukstst004/logs-archive", "stldoukstst005/deployments"])
+    error_message = "container_ids should be keyed \"<account>/<container>\", so the same container name on two accounts does not clash."
+  }
+
+  assert {
+    condition     = toset(keys(output.containers)) == toset(keys(output.container_ids))
+    error_message = "containers and container_ids should carry the same keys."
+  }
+
+  assert {
+    condition     = azurerm_storage_container.this["stldoukstst004/deployments"].container_access_type == "private" && azurerm_storage_container.this["stldoukstst004/deployments"].name == "deployments"
+    error_message = "A container should default to private access and take its name from its key."
+  }
+
+  assert {
+    condition     = azurerm_storage_container.this["stldoukstst004/logs-archive"].metadata == tomap({ purpose = "archive" })
+    error_message = "Container metadata should reach the container."
+  }
+
+  assert {
+    condition     = output.containers["stldoukstst005/deployments"].name == "deployments"
+    error_message = "The containers output should carry the container name."
+  }
+}
+
+# On apply (mocked), each container sits on its own account's id, and the outputs carry it. The
+# provider checks storage_account_id's shape, so the mocked accounts get real-shaped ids.
+run "containers_sit_on_their_account" {
+  command = apply
+
+  variables {
+    storage_accounts = {
+      "stldoukstst004" = { containers = { "deployments" = {} } }
+      "stldoukstst005" = { containers = { "deployments" = {} } }
+    }
+  }
+
+  override_resource {
+    target = azurerm_storage_account.this["stldoukstst004"]
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.Storage/storageAccounts/stldoukstst004" }
+  }
+
+  override_resource {
+    target = azurerm_storage_account.this["stldoukstst005"]
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.Storage/storageAccounts/stldoukstst005" }
+  }
+
+  assert {
+    condition     = azurerm_storage_container.this["stldoukstst004/deployments"].storage_account_id == azurerm_storage_account.this["stldoukstst004"].id
+    error_message = "A container should be created on its own account, by id."
+  }
+
+  assert {
+    condition     = output.containers["stldoukstst005/deployments"].storage_account_id == output.ids["stldoukstst005"]
+    error_message = "The containers output should carry the account id the container sits on."
+  }
+
+  assert {
+    condition     = output.container_ids["stldoukstst004/deployments"] == azurerm_storage_container.this["stldoukstst004/deployments"].id && output.containers["stldoukstst004/deployments"].id == output.container_ids["stldoukstst004/deployments"]
+    error_message = "container_ids and containers should carry the container's id."
+  }
+}
+
+run "container_takes_an_encryption_scope_from_the_same_account" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst006" = {
+        encryption_scopes = {
+          "microsoftmanaged" = { source = "Microsoft.Storage" }
+        }
+        containers = {
+          "sealed" = {
+            default_encryption_scope          = "microsoftmanaged"
+            encryption_scope_override_enabled = false
+          }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_storage_container.this["stldoukstst006/sealed"].default_encryption_scope == "microsoftmanaged" && azurerm_storage_container.this["stldoukstst006/sealed"].encryption_scope_override_enabled == false
+    error_message = "default_encryption_scope and encryption_scope_override_enabled should reach the container."
+  }
+}
+
+run "accepts_the_root_and_web_containers" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst007" = { containers = { "$root" = {}, "$web" = {} } }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_storage_container.this) == 2
+    error_message = "$root and $web are valid container names."
+  }
+}
+
+run "accepts_a_public_container_on_an_account_that_allows_it" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst008" = {
+        allow_nested_items_to_be_public = true
+        containers                      = { "public-assets" = { container_access_type = "blob" } }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_storage_container.this["stldoukstst008/public-assets"].container_access_type == "blob"
+    error_message = "A blob container should be allowed when the account allows nested items to be public."
+  }
+}
+
+run "rejects_an_uppercase_container_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { containers = { "Deployments" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_short_container_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { containers = { "ab" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+# The provider accepts both of these; Azure refuses them at apply.
+run "rejects_consecutive_hyphens_in_a_container_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { containers = { "app--deployments" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_trailing_hyphen_in_a_container_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { containers = { "deployments-" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_an_unknown_container_access_type" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stbad" = {
+        allow_nested_items_to_be_public = true
+        containers                      = { "deployments" = { container_access_type = "public" } }
+      }
+    }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_public_container_on_a_private_account" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { containers = { "deployments" = { container_access_type = "container" } } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_scope_override_without_a_scope" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { containers = { "deployments" = { encryption_scope_override_enabled = true } } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}

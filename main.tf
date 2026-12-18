@@ -1,9 +1,9 @@
 # Storage accounts keyed by name, with the full azurerm_storage_account surface plus optional
-# per-account encryption scopes and a lifecycle management policy. Secure defaults: TLS 1.2 minimum,
-# HTTPS only, infrastructure encryption on, anonymous nested access and cross-tenant replication off,
-# and a deny-by-default network rule set (Azure services bypass). The resource group is passed by id
-# and parsed. Modern diagnostic logging composes via the diagnostic-settings module, not legacy
-# storage analytics logging.
+# per-account encryption scopes, blob containers and a lifecycle management policy. Secure defaults:
+# TLS 1.2 minimum, HTTPS only, infrastructure encryption on, anonymous nested access and cross-tenant
+# replication off, and a deny-by-default network rule set (Azure services bypass). The resource group
+# is passed by id and parsed. Modern diagnostic logging composes via the diagnostic-settings module,
+# not legacy storage analytics logging.
 resource "azurerm_storage_account" "this" {
   for_each = var.storage_accounts
 
@@ -211,6 +211,23 @@ resource "azurerm_storage_encryption_scope" "this" {
   source                             = each.value.source
   key_vault_key_id                   = each.value.key_vault_key_id
   infrastructure_encryption_required = each.value.infrastructure_encryption_required
+}
+
+# Blob containers, created through the management plane: storage_account_id is the only form azurerm 5
+# has, and it is an ARM call, so it needs no network path to the account and works with public network
+# access off, behind a private endpoint, and with shared key access off.
+resource "azurerm_storage_container" "this" {
+  for_each = local.containers
+
+  name                              = each.value.name
+  storage_account_id                = azurerm_storage_account.this[each.value.account_name].id
+  container_access_type             = each.value.container_access_type
+  metadata                          = each.value.metadata
+  default_encryption_scope          = each.value.default_encryption_scope
+  encryption_scope_override_enabled = each.value.encryption_scope_override_enabled
+
+  # default_encryption_scope may name a scope this module creates on the same account.
+  depends_on = [azurerm_storage_encryption_scope.this]
 }
 
 resource "azurerm_storage_management_policy" "this" {

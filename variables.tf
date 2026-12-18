@@ -37,6 +37,14 @@ variable "storage_accounts" {
     favour of key_vault_key_id. min_tls_version takes only TLS1_2, as azurerm 5 no longer accepts
     TLS1_0 or TLS1_1.
 
+    containers creates blob containers on the account, keyed by container name (3 to 63 lowercase
+    letters, digits and single hyphens, starting and ending with a letter or digit, or $root / $web).
+    They are created through the management plane (azurerm_storage_container by storage_account_id),
+    so whatever runs Terraform needs no network path to the account: they work with public network
+    access off, behind a private endpoint, and with shared key access off. container_access_type
+    defaults to private; blob or container needs allow_nested_items_to_be_public = true on the account.
+    default_encryption_scope may name a scope from encryption_scopes on the same account.
+
     NOTE: azurerm 5 removed the inline queue_properties and static_website blocks from
     azurerm_storage_account, and their replacements (azurerm_storage_account_queue_properties /
     azurerm_storage_account_static_website) are data-plane resources that clash with a deny-by-default
@@ -179,6 +187,14 @@ variable "storage_accounts" {
       infrastructure_encryption_required = optional(bool)
     })), {})
 
+    # Blob containers keyed by container name, created through the management plane.
+    containers = optional(map(object({
+      container_access_type             = optional(string, "private")
+      metadata                          = optional(map(string), {})
+      default_encryption_scope          = optional(string)
+      encryption_scope_override_enabled = optional(bool)
+    })), {})
+
     management_policy = optional(object({
       rules = list(object({
         name    = string
@@ -257,6 +273,47 @@ variable "storage_accounts" {
   validation {
     condition     = alltrue([for s in values(var.storage_accounts) : s.network_rules == null ? true : contains(["Allow", "Deny"], s.network_rules.default_action)])
     error_message = "network_rules.default_action must be Allow or Deny."
+  }
+
+  # Azure's container naming rules, which the provider only partly checks (it accepts consecutive
+  # hyphens and a trailing hyphen, which Azure then refuses at apply).
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.storage_accounts) : [
+        for name in keys(s.containers) :
+        contains(["$root", "$web"], name) || (length(name) >= 3 && length(name) <= 63 && can(regex("^[a-z0-9](-?[a-z0-9])*$", name)))
+      ]
+    ]))
+    error_message = "Container names must be 3 to 63 lowercase letters, digits and single hyphens, starting and ending with a letter or digit, or $root or $web. Rejected: ${join(", ", flatten([for sa, s in var.storage_accounts : [for name in keys(s.containers) : "${sa}/${name}" if !(contains(["$root", "$web"], name) || (length(name) >= 3 && length(name) <= 63 && can(regex("^[a-z0-9](-?[a-z0-9])*$", name))))]]))}."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.storage_accounts) : [
+        for c in values(s.containers) : contains(["private", "blob", "container"], c.container_access_type)
+      ]
+    ]))
+    error_message = "Each container_access_type must be private, blob or container."
+  }
+
+  # Azure refuses a public container on an account that forbids anonymous access, so fail the plan
+  # rather than the apply.
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.storage_accounts) : [
+        for c in values(s.containers) : c.container_access_type == "private" || s.allow_nested_items_to_be_public
+      ]
+    ]))
+    error_message = "A container with container_access_type blob or container needs allow_nested_items_to_be_public = true on its account, which defaults to false. Rejected: ${join(", ", flatten([for sa, s in var.storage_accounts : [for name, c in s.containers : "${sa}/${name}" if c.container_access_type != "private" && !s.allow_nested_items_to_be_public]]))}."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.storage_accounts) : [
+        for c in values(s.containers) : c.encryption_scope_override_enabled == null || c.default_encryption_scope != null
+      ]
+    ]))
+    error_message = "A container's encryption_scope_override_enabled can only be set together with its default_encryption_scope."
   }
 }
 

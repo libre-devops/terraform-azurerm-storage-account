@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.1.0]
+
+### Added
+- `containers` on each storage account: blob containers keyed by name (`container_access_type`,
+  `metadata`, `default_encryption_scope`, `encryption_scope_override_enabled`), created through the
+  management plane (`azurerm_storage_container` by `storage_account_id`), so they work with public
+  network access off.
+- `containers` and `container_ids` outputs, keyed `"<account>/<container>"`.
+- Plan-time checks for container names, `container_access_type`, a public container on an account
+  with `allow_nested_items_to_be_public = false`, and a scope override without a scope.
+
+Nothing changes for existing callers.
+
 ## [5.0.0]
 
 ### Changed
@@ -20,5 +33,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - Alpha release of the project.
 
+[5.1.0]: https://github.com/libre-devops/terraform-azurerm-storage-account/releases/tag/5.1.0
 [5.0.0]: https://github.com/libre-devops/terraform-azurerm-storage-account/releases/tag/5.0.0
 [1.0.0]: https://github.com/cyber-scot/basic-repo-template/releases/tag/v1.0.0

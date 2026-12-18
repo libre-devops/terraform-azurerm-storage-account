@@ -63,7 +63,8 @@ module "log_analytics" {
 }
 
 # Complete call: a zone-redundant account with blob versioning and soft-delete, a network allow-list, a
-# Microsoft-managed encryption scope, and a lifecycle policy that tiers then deletes old blobs.
+# Microsoft-managed encryption scope, a private container sealed to that scope, and a lifecycle policy
+# that tiers then deletes old blobs.
 module "storage" {
   source = "../../"
 
@@ -90,6 +91,15 @@ module "storage" {
 
       encryption_scopes = {
         "microsoftmanaged" = { source = "Microsoft.Storage" }
+      }
+
+      # Created through the management plane, so the allow-list above does not block it. Every blob
+      # in it is encrypted with the scope above, and a write cannot ask for another.
+      containers = {
+        "logs" = {
+          default_encryption_scope          = "microsoftmanaged"
+          encryption_scope_override_enabled = false
+        }
       }
 
       management_policy = {

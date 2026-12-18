@@ -14,7 +14,7 @@
 
 # Terraform Azure Storage Account
 
-Storage accounts (full surface) with secure defaults, plus optional encryption scopes and lifecycle policies.
+Storage accounts (full surface) with secure defaults, plus optional encryption scopes, blob containers and lifecycle policies.
 
 [![CI](https://github.com/libre-devops/terraform-azurerm-storage-account/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azurerm-storage-account/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azurerm-storage-account?sort=semver&label=release)](https://github.com/libre-devops/terraform-azurerm-storage-account/releases/latest)
@@ -27,7 +27,7 @@ Storage accounts (full surface) with secure defaults, plus optional encryption s
 
 Storage accounts keyed by name, covering the full `azurerm_storage_account` surface (identity, CMK,
 blob/share properties, network rules, routing, SAS policy, immutability, files auth, custom domain) plus
-optional per-account **encryption scopes** and a **management (lifecycle) policy**. Secure by default:
+optional per-account **encryption scopes**, **blob containers** and a **management (lifecycle) policy**. Secure by default:
 **TLS 1.2** minimum, **HTTPS only**, **infrastructure encryption** on, anonymous nested (blob) access and
 **cross-tenant replication** off, and a **deny-by-default network rule set** (Azure services bypass; the
 public endpoint is reachable only from allow-listed IPs/subnets). Set `public_network_access_enabled =
@@ -45,12 +45,19 @@ entirely, since Azure allows only one rule set per account and an inline block w
 standalone resource with perpetual diffs. An explicit `network_rules = null` does **not** do this
 (Terraform replaces a null optional attribute with its default, so the deny block would still render).
 
+**Blob containers** go in each account's `containers` map, keyed by container name. They are created
+through the management plane (`azurerm_storage_container` by `storage_account_id`, the only form azurerm 5
+has), so whatever runs Terraform needs no network path to the account: they work with public network
+access off, behind a private endpoint, and with shared key access off. Containers are private by default;
+`blob` or `container` access needs `allow_nested_items_to_be_public = true` on the account, and the plan
+fails otherwise. The `containers` and `container_ids` outputs are keyed `"<account>/<container>"`.
+
 ## Usage
 
 ```hcl
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 5.0"
+  version = "~> 5.1"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -61,8 +68,27 @@ module "storage" {
       account_replication_type = "ZRS"
       network_rules            = { default_action = "Deny", ip_rules = ["203.0.113.0/24"] }
       blob_properties          = { versioning_enabled = true, delete_retention_policy = { days = 7 } }
+      containers               = { "deployments" = {} }
     }
   }
+}
+
+# Elsewhere: module.storage.container_ids["stldouksprd001/deployments"]
+```
+
+## Upgrading from 5.0.x to 5.1.0
+
+Nothing changes for existing callers. 5.1.0 adds the optional per-account `containers` map (default
+empty) and the `containers` and `container_ids` outputs; an account without `containers` plans exactly
+as it did on 5.0.x.
+
+To bring a container you created outside the module (for example a bare `azurerm_storage_container`)
+under it, add it to the account's `containers` and move it in the calling configuration:
+
+```hcl
+moved {
+  from = azurerm_storage_container.packages
+  to   = module.storage.azurerm_storage_container.this["stldouksprd001/deployments"]
 }
 ```
 
@@ -86,8 +112,9 @@ explicitly (default `false`), so a plan does not change.
 
 - [`examples/minimal`](./examples/minimal) - a single account with the secure defaults.
 - [`examples/complete`](./examples/complete) - an account with blob versioning and soft-delete, a
-  network allow-list, an encryption scope, and a lifecycle management policy, with its metrics shipped
-  to a Log Analytics workspace via the `diagnostic-settings` module.
+  network allow-list, an encryption scope, a private container sealed to that scope, and a lifecycle
+  management policy, with its metrics shipped to a Log Analytics workspace via the
+  `diagnostic-settings` module.
 
 ## Developing
 
