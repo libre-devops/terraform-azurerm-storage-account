@@ -32,10 +32,17 @@ variable "storage_accounts" {
     network_rules = null does NOT do this (Terraform replaces a null optional attribute with its
     default, so the deny-by-default block would still be rendered).
 
-    customer_managed_key takes the key's id as key_vault_key_id, which azurerm 5 requires. The 4.x
-    managed_hsm_key_id is still declared only so that a value fails the plan: azurerm 5 removed it in
-    favour of key_vault_key_id. min_tls_version takes only TLS1_2, as azurerm 5 no longer accepts
-    TLS1_0 or TLS1_1.
+    identity is system-assigned by default: a network security perimeter allows only managed identity
+    requests between the resources in it, so an account needs one to take part. Set identity to use
+    user-assigned identities (type UserAssigned or "SystemAssigned, UserAssigned" with identity_ids),
+    or identity = { type = "None" } for no identity.
+
+    customer_managed_key reads the key with the user-assigned identity user_assigned_identity_id, so it
+    needs identity with type UserAssigned or "SystemAssigned, UserAssigned" listing that identity in
+    identity_ids; the default system-assigned identity is not enough. customer_managed_key takes the
+    key's id as key_vault_key_id, which azurerm 5 requires. The 4.x managed_hsm_key_id is still
+    declared only so that a value fails the plan: azurerm 5 removed it in favour of key_vault_key_id.
+    min_tls_version takes only TLS1_2, as azurerm 5 no longer accepts TLS1_0 or TLS1_1.
 
     containers creates blob containers on the account, keyed by container name (3 to 63 lowercase
     letters, digits and single hyphens, starting and ending with a letter or digit, or $root / $web).
@@ -76,6 +83,7 @@ variable "storage_accounts" {
     edge_zone                         = optional(string)
     provisioned_billing_model_version = optional(string)
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
       type         = string
       identity_ids = optional(list(string), [])
@@ -263,6 +271,35 @@ variable "storage_accounts" {
   validation {
     condition     = alltrue([for s in values(var.storage_accounts) : s.customer_managed_key == null ? true : s.customer_managed_key.managed_hsm_key_id == null])
     error_message = "customer_managed_key.managed_hsm_key_id was removed in azurerm 5: give the managed HSM key's id as customer_managed_key.key_vault_key_id instead."
+  }
+
+  validation {
+    condition = alltrue([
+      for s in values(var.storage_accounts) :
+      s.identity == null || contains(["None", "SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], try(s.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned, UserAssigned or \"SystemAssigned, UserAssigned\" (leave identity unset for SystemAssigned)."
+  }
+
+  # The provider refuses identity_ids without a UserAssigned type, and Azure refuses a UserAssigned
+  # type without identity_ids, both at apply, so fail the plan instead.
+  validation {
+    condition = alltrue([
+      for s in values(var.storage_accounts) : s.identity == null ? true : (
+        strcontains(s.identity.type, "UserAssigned") ? length(s.identity.identity_ids) > 0 : length(s.identity.identity_ids) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
+  }
+
+  # The provider refuses a customer-managed key at apply unless the account has a user-assigned
+  # identity, so fail the plan instead. An unset identity means SystemAssigned alone.
+  validation {
+    condition = alltrue([
+      for s in values(var.storage_accounts) :
+      s.customer_managed_key == null || strcontains(try(s.identity.type, ""), "UserAssigned")
+    ])
+    error_message = "customer_managed_key needs identity with type UserAssigned or \"SystemAssigned, UserAssigned\", with user_assigned_identity_id in identity_ids. An unset identity gives SystemAssigned alone, which a customer-managed key cannot use."
   }
 
   validation {

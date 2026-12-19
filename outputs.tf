@@ -18,7 +18,7 @@ output "encryption_scope_ids" {
 }
 
 output "identity_principal_ids" {
-  description = "Map of account name to its identity principal id (only accounts with an identity)."
+  description = "Map of account name to the principal id of its system-assigned identity, which every account has unless identity sets type None or UserAssigned alone."
   value       = { for k, s in azurerm_storage_account.this : k => try(s.identity[0].principal_id, null) }
 }
 

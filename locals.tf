@@ -2,6 +2,16 @@ locals {
   rg                  = provider::azurerm::parse_resource_id(var.resource_group_id)
   resource_group_name = local.rg.resource_group_name
 
+  # The identity block per account: unset means SystemAssigned, type "None" means no block, and any
+  # other identity passes through as given. A network security perimeter allows only managed identity
+  # requests between the resources in it, so an account needs an identity to take part.
+  identities = {
+    for sa_name, sa in var.storage_accounts : sa_name => (
+      sa.identity == null ? { type = "SystemAssigned", identity_ids = tolist([]) } :
+      sa.identity.type == "None" ? null : sa.identity
+    )
+  }
+
   # Flatten per-account encryption scopes to one map keyed "<account>|<scope>".
   encryption_scopes = merge([
     for sa_name, sa in var.storage_accounts : {

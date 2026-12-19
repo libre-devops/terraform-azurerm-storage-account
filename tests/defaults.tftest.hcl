@@ -37,6 +37,159 @@ run "creates_account_with_secure_defaults" {
   }
 }
 
+# A network security perimeter allows only managed identity requests between the resources in it, so
+# every account gets a system-assigned identity unless the caller says otherwise.
+run "identity_defaults_to_system_assigned" {
+  command = plan
+
+  assert {
+    condition     = one(azurerm_storage_account.this["stldoukstst001"].identity).type == "SystemAssigned"
+    error_message = "An account without identity should get a system-assigned identity."
+  }
+
+  assert {
+    condition     = length(one(azurerm_storage_account.this["stldoukstst001"].identity).identity_ids) == 0
+    error_message = "The default system-assigned identity should carry no identity_ids."
+  }
+}
+
+run "identity_none_omits_the_identity_block" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst001" = {
+        identity = { type = "None" }
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_storage_account.this["stldoukstst001"].identity) == 0
+    error_message = "identity = { type = \"None\" } should omit the identity block."
+  }
+}
+
+run "user_assigned_identity_passes_through" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst001" = {
+        identity = { type = "UserAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"] }
+      }
+    }
+  }
+
+  assert {
+    condition     = one(azurerm_storage_account.this["stldoukstst001"].identity).type == "UserAssigned"
+    error_message = "A caller's UserAssigned type should reach the account unchanged."
+  }
+
+  assert {
+    condition     = one(azurerm_storage_account.this["stldoukstst001"].identity).identity_ids == toset(["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"])
+    error_message = "A caller's identity_ids should reach the account unchanged."
+  }
+}
+
+run "system_and_user_assigned_identity_passes_through" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst001" = {
+        identity = { type = "SystemAssigned, UserAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"] }
+      }
+    }
+  }
+
+  assert {
+    condition     = one(azurerm_storage_account.this["stldoukstst001"].identity).type == "SystemAssigned, UserAssigned" && length(one(azurerm_storage_account.this["stldoukstst001"].identity).identity_ids) == 1
+    error_message = "A caller's \"SystemAssigned, UserAssigned\" identity should reach the account unchanged."
+  }
+}
+
+# On apply (mocked), an account with the default identity has a principal id and one with None has none.
+# The accounts stay in state for the runs below, which check the ids' shape, so they get real-shaped ids.
+run "identity_principal_ids_follow_the_identity" {
+  command = apply
+
+  variables {
+    storage_accounts = {
+      "stldoukstst001" = {}
+      "stldoukstst002" = { identity = { type = "None" } }
+    }
+  }
+
+  override_resource {
+    target = azurerm_storage_account.this["stldoukstst001"]
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.Storage/storageAccounts/stldoukstst001" }
+  }
+
+  override_resource {
+    target = azurerm_storage_account.this["stldoukstst002"]
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.Storage/storageAccounts/stldoukstst002" }
+  }
+
+  assert {
+    condition     = output.identity_principal_ids["stldoukstst001"] != null && output.identity_principal_ids["stldoukstst002"] == null
+    error_message = "identity_principal_ids should carry the system-assigned principal id, and null for an account with identity type None."
+  }
+}
+
+run "rejects_an_unknown_identity_type" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { identity = { type = "Systemassigned" } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_identity_ids_with_identity_type_none" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stbad" = {
+        identity = { type = "None", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"] }
+      }
+    }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_user_assigned_identity_without_identity_ids" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { identity = { type = "UserAssigned" } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+# The provider refuses a customer-managed key at apply without a user-assigned identity, and an unset
+# identity now gives SystemAssigned alone.
+run "rejects_a_customer_managed_key_without_a_user_assigned_identity" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stbad" = {
+        customer_managed_key = {
+          user_assigned_identity_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-001"
+          key_vault_key_id          = "https://kv-ldo-uks-tst-001.vault.azure.net/keys/cmk"
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
 run "manage_network_rules_false_omits_inline_block" {
   command = plan
 

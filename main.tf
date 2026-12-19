@@ -1,9 +1,9 @@
 # Storage accounts keyed by name, with the full azurerm_storage_account surface plus optional
 # per-account encryption scopes, blob containers and a lifecycle management policy. Secure defaults:
 # TLS 1.2 minimum, HTTPS only, infrastructure encryption on, anonymous nested access and cross-tenant
-# replication off, and a deny-by-default network rule set (Azure services bypass). The resource group
-# is passed by id and parsed. Modern diagnostic logging composes via the diagnostic-settings module,
-# not legacy storage analytics logging.
+# replication off, a system-assigned managed identity, and a deny-by-default network rule set (Azure
+# services bypass). The resource group is passed by id and parsed. Modern diagnostic logging composes
+# via the diagnostic-settings module, not legacy storage analytics logging.
 resource "azurerm_storage_account" "this" {
   for_each = var.storage_accounts
 
@@ -38,7 +38,7 @@ resource "azurerm_storage_account" "this" {
   provisioned_billing_model_version = each.value.provisioned_billing_model_version
 
   dynamic "identity" {
-    for_each = each.value.identity != null ? [each.value.identity] : []
+    for_each = local.identities[each.key] != null ? [local.identities[each.key]] : []
     content {
       type         = identity.value.type
       identity_ids = identity.value.identity_ids

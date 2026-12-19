@@ -29,10 +29,16 @@ Storage accounts keyed by name, covering the full `azurerm_storage_account` surf
 blob/share properties, network rules, routing, SAS policy, immutability, files auth, custom domain) plus
 optional per-account **encryption scopes**, **blob containers** and a **management (lifecycle) policy**. Secure by default:
 **TLS 1.2** minimum, **HTTPS only**, **infrastructure encryption** on, anonymous nested (blob) access and
-**cross-tenant replication** off, and a **deny-by-default network rule set** (Azure services bypass; the
-public endpoint is reachable only from allow-listed IPs/subnets). Set `public_network_access_enabled =
-false` and add a private endpoint for full isolation. Ship logs/metrics via the `diagnostic-settings`
-module. The resource group is passed by id.
+**cross-tenant replication** off, a **system-assigned managed identity**, and a **deny-by-default network
+rule set** (Azure services bypass; the public endpoint is reachable only from allow-listed IPs/subnets).
+Set `public_network_access_enabled = false` and add a private endpoint for full isolation. Ship
+logs/metrics via the `diagnostic-settings` module. The resource group is passed by id.
+
+**Identity** is system-assigned unless `identity` is set: a network security perimeter allows only
+managed identity requests between the resources in it, so an account needs one to take part. Set
+`identity` to use user-assigned identities (`UserAssigned` or `"SystemAssigned, UserAssigned"` with
+`identity_ids`), or `identity = { type = "None" }` for no identity. A `customer_managed_key` needs a
+user-assigned identity listing its `user_assigned_identity_id`; the plan fails without one.
 
 > azurerm 5 removed the inline `queue_properties` and `static_website` blocks, and they are out of
 > scope here; their dedicated `azurerm_storage_account_queue_properties` / `_static_website` resources
@@ -57,7 +63,7 @@ fails otherwise. The `containers` and `container_ids` outputs are keyed `"<accou
 ```hcl
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 5.1"
+  version = "~> 5.2"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -75,6 +81,19 @@ module "storage" {
 
 # Elsewhere: module.storage.container_ids["stldouksprd001/deployments"]
 ```
+
+## Upgrading from 5.1.0 to 5.2.0
+
+Every storage account now gets a system-assigned managed identity unless `identity` is set. An
+existing account that had no identity gets an in-place update on the next apply that adds a
+system-assigned identity; the account is not replaced. To keep an account without one, set
+`identity = { type = "None" }` on it. An account that already sets `identity` plans as it did on
+5.1.0.
+
+5.2.0 also checks at plan time what the provider or Azure refused at apply: `identity.type` must be
+`None`, `SystemAssigned`, `UserAssigned` or `"SystemAssigned, UserAssigned"`; `identity_ids` is
+required for a `UserAssigned` type and not allowed for the others; and `customer_managed_key` needs a
+`UserAssigned` identity type.
 
 ## Upgrading from 5.0.x to 5.1.0
 

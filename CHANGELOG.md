@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.0]
+
+### Changed
+- Each storage account gets a system-assigned managed identity unless `identity` is set. A network
+  security perimeter allows only managed identity requests between the resources in it, so an account
+  needs one to take part. `identity = { type = "None" }` keeps an account without one. An existing
+  account without an identity gets an in-place update adding one on the next apply.
+
+### Added
+- Plan-time checks for `identity.type` (`None`, `SystemAssigned`, `UserAssigned` or
+  `"SystemAssigned, UserAssigned"`), for `identity_ids` (required for a `UserAssigned` type, not
+  allowed for the others), and for a `customer_managed_key` without a `UserAssigned` identity type.
+  Each rejects only what the provider or Azure refused at apply.
+
 ## [5.1.0]
 
 ### Added
@@ -33,6 +47,7 @@ Nothing changes for existing callers.
 
 - Alpha release of the project.
 
+[5.2.0]: https://github.com/libre-devops/terraform-azurerm-storage-account/releases/tag/5.2.0
 [5.1.0]: https://github.com/libre-devops/terraform-azurerm-storage-account/releases/tag/5.1.0
 [5.0.0]: https://github.com/libre-devops/terraform-azurerm-storage-account/releases/tag/5.0.0
 [1.0.0]: https://github.com/cyber-scot/basic-repo-template/releases/tag/v1.0.0
