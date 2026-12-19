@@ -594,3 +594,24 @@ run "rejects_a_scope_override_without_a_scope" {
 
   expect_failures = [var.storage_accounts]
 }
+
+run "perimeter_overrides_only_the_selected_account" {
+  command = plan
+  variables {
+    storage_accounts = {
+      "stldoukstst001" = {}
+      "stldoukstst002" = { public_network_access_enabled = false }
+      "stldoukstst003" = { secured_by_perimeter = true }
+      "stldoukstst004" = { secured_by_perimeter = true, public_network_access_enabled = false }
+    }
+  }
+  assert {
+    condition = (
+      azurerm_storage_account.this["stldoukstst001"].public_network_access == "Enabled" &&
+      azurerm_storage_account.this["stldoukstst002"].public_network_access == "Disabled" &&
+      azurerm_storage_account.this["stldoukstst003"].public_network_access == "SecuredByPerimeter" &&
+      azurerm_storage_account.this["stldoukstst004"].public_network_access == "SecuredByPerimeter"
+    )
+    error_message = "Only explicitly selected accounts should use SecuredByPerimeter."
+  }
+}

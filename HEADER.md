@@ -76,6 +76,19 @@ access off, behind a private endpoint, and with shared key access off. Container
 `blob` or `container` access needs `allow_nested_items_to_be_public = true` on the account, and the plan
 fails otherwise. The `containers` and `container_ids` outputs are keyed `"<account>/<container>"`.
 
+## Network security perimeter
+
+Set `secured_by_perimeter = true` on an individual account to send
+`SecuredByPerimeter` to Azure. Configure its perimeter association and access rules
+separately. This setting takes precedence over `public_network_access_enabled`.
+By default the existing boolean still selects `Enabled` or `Disabled`. To opt out
+and keep public access off, set both flags to `false`.
+
+### Upgrade
+
+AzureRM 5.5.0 or later is required for the native `public_network_access` argument.
+Existing callers can keep using `public_network_access_enabled`.
+
 ## Usage
 
 ```hcl

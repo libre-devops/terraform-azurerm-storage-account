@@ -72,6 +72,10 @@ variable "storage_accounts" {
     azurerm_storage_account, and their replacements (azurerm_storage_account_queue_properties /
     azurerm_storage_account_static_website) are data-plane resources that clash with a deny-by-default
     network rule set, so they are intentionally out of scope here; configure them separately when needed.
+
+    Set secured_by_perimeter = true to select SecuredByPerimeter for this account.
+    It takes precedence over public_network_access_enabled. Manage the perimeter association
+    separately. The default is false.
   EOT
   type = map(object({
     account_tier             = optional(string, "Standard")
@@ -85,6 +89,7 @@ variable "storage_accounts" {
     allow_nested_items_to_be_public   = optional(bool, false)
     cross_tenant_replication_enabled  = optional(bool, false)
     public_network_access_enabled     = optional(bool, true)
+    secured_by_perimeter              = optional(bool, false)
     shared_access_key_enabled         = optional(bool, false)
     default_to_oauth_authentication   = optional(bool, true)
     allowed_copy_scope                = optional(string)

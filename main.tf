@@ -28,7 +28,7 @@ resource "azurerm_storage_account" "this" {
   infrastructure_encryption_enabled = each.value.infrastructure_encryption_enabled
   allow_nested_items_to_be_public   = each.value.allow_nested_items_to_be_public
   cross_tenant_replication_enabled  = each.value.cross_tenant_replication_enabled
-  public_network_access_enabled     = each.value.public_network_access_enabled
+  public_network_access             = each.value.secured_by_perimeter ? "SecuredByPerimeter" : (each.value.public_network_access_enabled ? "Enabled" : "Disabled")
   shared_access_key_enabled         = each.value.shared_access_key_enabled
   default_to_oauth_authentication   = each.value.default_to_oauth_authentication
   allowed_copy_scope                = each.value.allowed_copy_scope
