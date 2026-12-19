@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [5.2.0]
 
 ### Changed
+- Shared key access is off by default: `shared_access_key_enabled` defaults to `false` and
+  `default_to_oauth_authentication` to `true`, so Azure refuses connection strings, account SAS and
+  service SAS on the account, and the portal uses Microsoft Entra ID. Turning keys on is an opt-in
+  per account (`shared_access_key_enabled = true`). An existing account that does not set them gets
+  an in-place update turning keys off on the next apply: check what still uses a key first (see
+  "Upgrading from 5.1.0 to 5.2.0"). The module's own calls are all management-plane, so it needs no
+  provider change; other azurerm data-plane resources on a keys-off account need
+  `storage_use_azuread = true`.
 - Each storage account gets a system-assigned managed identity unless `identity` is set. A network
   security perimeter allows only managed identity requests between the resources in it, so an account
   needs one to take part. `identity = { type = "None" }` keeps an account without one. An existing

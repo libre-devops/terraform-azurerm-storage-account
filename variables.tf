@@ -19,11 +19,27 @@ variable "storage_accounts" {
     optional per-account encryption_scopes and a management_policy (lifecycle rules).
 
     Secure defaults: min_tls_version TLS1_2, HTTPS only, infrastructure encryption on, anonymous nested
-    (blob) access off, cross-tenant replication off, and a deny-by-default network_rules set with Azure
-    services allowed to bypass (so the public endpoint is reachable only from allow-listed IPs/subnets;
-    add ip_rules / virtual_network_subnet_ids or a private endpoint, or set public_network_access_enabled
-    = false, for tighter isolation). Ship logs via the diagnostic-settings module rather than legacy
-    storage analytics logging.
+    (blob) access off, cross-tenant replication off, shared key access off with Microsoft Entra ID as the
+    portal's default authorisation, and a deny-by-default network_rules set with Azure services allowed
+    to bypass (so the public endpoint is reachable only from allow-listed IPs/subnets; add ip_rules /
+    virtual_network_subnet_ids or a private endpoint, or set public_network_access_enabled = false, for
+    tighter isolation). Ship logs via the diagnostic-settings module rather than legacy storage
+    analytics logging.
+
+    SHARED KEYS: shared_access_key_enabled defaults to false, so Azure refuses every request signed
+    with an account key: connection strings, account SAS and service SAS. Requests authorised by
+    Microsoft Entra ID (RBAC data roles, and user delegation SAS for blobs) still work. Azure Files
+    access without Entra ID role assignments fails, so Learn suggests a separate account for such
+    workloads. Turning keys on is a deliberate opt-in: set shared_access_key_enabled = true on an
+    account that serves something which only takes a key or connection string (for example the
+    content share of a Logic App Standard or Functions app built with azurerm).
+    default_to_oauth_authentication defaults to true, so the portal uses Entra ID for data access;
+    set it false to go back to keys in the portal. This module makes only management-plane calls, so
+    it works with keys off without any provider setting, but other azurerm data-plane resources on a
+    keys-off account (azurerm_storage_blob, azurerm_storage_account_queue_properties,
+    azurerm_storage_account_static_website, and the like) need storage_use_azuread = true in the
+    provider block and an Entra data role for whatever runs Terraform. The access key outputs are
+    still filled (Azure still holds the keys), but with keys off a key does not authorise anything.
 
     To manage the firewall OUTSIDE this module (with the storage-account-network-rules module or a raw
     azurerm_storage_account_network_rules resource), set manage_network_rules = false: the inline
@@ -69,8 +85,8 @@ variable "storage_accounts" {
     allow_nested_items_to_be_public   = optional(bool, false)
     cross_tenant_replication_enabled  = optional(bool, false)
     public_network_access_enabled     = optional(bool, true)
-    shared_access_key_enabled         = optional(bool, true)
-    default_to_oauth_authentication   = optional(bool, false)
+    shared_access_key_enabled         = optional(bool, false)
+    default_to_oauth_authentication   = optional(bool, true)
     allowed_copy_scope                = optional(string)
     is_hns_enabled                    = optional(bool)
     nfsv3_enabled                     = optional(bool)

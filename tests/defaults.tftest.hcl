@@ -37,6 +37,47 @@ run "creates_account_with_secure_defaults" {
   }
 }
 
+# Shared keys are off unless the caller opts in, and the portal defaults to Microsoft Entra ID.
+run "shared_keys_default_off_and_oauth_on" {
+  command = plan
+
+  assert {
+    condition     = azurerm_storage_account.this["stldoukstst001"].shared_access_key_enabled == false
+    error_message = "Shared key access should default off."
+  }
+
+  assert {
+    condition     = azurerm_storage_account.this["stldoukstst001"].default_to_oauth_authentication == true
+    error_message = "default_to_oauth_authentication should default on."
+  }
+}
+
+# The opt-in for something that only takes a key or connection string, such as an azurerm Logic App
+# Standard's content share. One account opting in leaves the other on the default.
+run "shared_keys_opt_in_is_per_account" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst001" = {
+        shared_access_key_enabled       = true
+        default_to_oauth_authentication = false
+      }
+      "stldoukstst002" = {}
+    }
+  }
+
+  assert {
+    condition     = azurerm_storage_account.this["stldoukstst001"].shared_access_key_enabled == true && azurerm_storage_account.this["stldoukstst001"].default_to_oauth_authentication == false
+    error_message = "shared_access_key_enabled = true and default_to_oauth_authentication = false should reach the account that sets them."
+  }
+
+  assert {
+    condition     = azurerm_storage_account.this["stldoukstst002"].shared_access_key_enabled == false && azurerm_storage_account.this["stldoukstst002"].default_to_oauth_authentication == true
+    error_message = "An account that does not opt in should keep shared keys off and OAuth on."
+  }
+}
+
 # A network security perimeter allows only managed identity requests between the resources in it, so
 # every account gets a system-assigned identity unless the caller says otherwise.
 run "identity_defaults_to_system_assigned" {

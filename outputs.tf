@@ -43,7 +43,7 @@ output "names" {
 }
 
 output "primary_access_keys" {
-  description = "Map of account name to its primary access key."
+  description = "Map of account name to its primary access key. With shared_access_key_enabled = false (the default) Azure refuses requests signed with it."
   value       = { for k, s in azurerm_storage_account.this : k => s.primary_access_key }
   sensitive   = true
 }
@@ -54,7 +54,7 @@ output "primary_blob_endpoints" {
 }
 
 output "primary_connection_strings" {
-  description = "Map of account name to its primary connection string."
+  description = "Map of account name to its primary connection string, which carries the primary access key. With shared_access_key_enabled = false (the default) Azure refuses it."
   value       = { for k, s in azurerm_storage_account.this : k => s.primary_connection_string }
   sensitive   = true
 }
@@ -70,7 +70,7 @@ output "resource_group_name" {
 }
 
 output "secondary_access_keys" {
-  description = "Map of account name to its secondary access key."
+  description = "Map of account name to its secondary access key. With shared_access_key_enabled = false (the default) Azure refuses requests signed with it."
   value       = { for k, s in azurerm_storage_account.this : k => s.secondary_access_key }
   sensitive   = true
 }

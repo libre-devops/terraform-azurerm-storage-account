@@ -29,10 +29,28 @@ Storage accounts keyed by name, covering the full `azurerm_storage_account` surf
 blob/share properties, network rules, routing, SAS policy, immutability, files auth, custom domain) plus
 optional per-account **encryption scopes**, **blob containers** and a **management (lifecycle) policy**. Secure by default:
 **TLS 1.2** minimum, **HTTPS only**, **infrastructure encryption** on, anonymous nested (blob) access and
-**cross-tenant replication** off, a **system-assigned managed identity**, and a **deny-by-default network
-rule set** (Azure services bypass; the public endpoint is reachable only from allow-listed IPs/subnets).
-Set `public_network_access_enabled = false` and add a private endpoint for full isolation. Ship
+**cross-tenant replication** off, **shared key access off** (Microsoft Entra ID only, and the portal's
+default), a **system-assigned managed identity**, and a **deny-by-default network rule set** (Azure
+services bypass; the public endpoint is reachable only from allow-listed IPs/subnets). Set
+`public_network_access_enabled = false` and add a private endpoint for full isolation. Ship
 logs/metrics via the `diagnostic-settings` module. The resource group is passed by id.
+
+**Shared keys** are off unless an account sets `shared_access_key_enabled = true`, so Azure refuses
+anything signed with an account key: connection strings, account SAS and service SAS. Microsoft
+Entra ID requests (RBAC data roles, and user delegation SAS for blobs) still work, and
+`default_to_oauth_authentication` (default `true`) makes the portal use Entra ID too. Turn keys on
+only for an account that serves something which takes nothing but a key or connection string, such
+as the content share of a Logic App Standard or Functions app built with azurerm.
+
+What runs Terraform needs nothing extra for this module: every call it makes (the account, blob and
+file service properties, encryption scopes, containers by `storage_account_id`, the management
+policy, and listing keys for the outputs) is a management-plane call, which shared key settings do
+not touch. Other azurerm **data-plane** resources on a keys-off account, such as
+`azurerm_storage_blob`, `azurerm_storage_account_queue_properties` or
+`azurerm_storage_account_static_website`, need `storage_use_azuread = true` in the provider block
+(or `ARM_STORAGE_USE_AZUREAD=true`) and an Entra data role (for example Storage Blob Data
+Contributor) for the identity running Terraform. The access key outputs are still filled, as Azure
+still holds the keys, but with keys off a key authorises nothing.
 
 **Identity** is system-assigned unless `identity` is set: a network security perimeter allows only
 managed identity requests between the resources in it, so an account needs one to take part. Set
@@ -84,11 +102,43 @@ module "storage" {
 
 ## Upgrading from 5.1.0 to 5.2.0
 
-Every storage account now gets a system-assigned managed identity unless `identity` is set. An
-existing account that had no identity gets an in-place update on the next apply that adds a
-system-assigned identity; the account is not replaced. To keep an account without one, set
-`identity = { type = "None" }` on it. An account that already sets `identity` plans as it did on
-5.1.0.
+Two defaults change, and each is an in-place update on the next apply; no account is replaced.
+
+**Shared keys off.** `shared_access_key_enabled` now defaults to `false` and
+`default_to_oauth_authentication` to `true`. An existing account that does not set them gets an
+in-place update turning shared key access off and making Entra ID the portal's default. From then
+on Azure refuses every request signed with an account key: connection strings (including the
+`primary_connection_strings` output), account SAS and service SAS. Before upgrading, find what
+still uses a key on each account:
+
+- an app setting or secret holding a connection string or key, such as a Logic App Standard's or
+  Functions app's `AzureWebJobsStorage` and content share (`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING`),
+  which azurerm builds from the account key;
+- azurerm data-plane resources on the account (for example `azurerm_storage_blob`,
+  `azurerm_storage_account_queue_properties`, `azurerm_storage_account_static_website`): set
+  `storage_use_azuread = true` in the provider block and grant whatever runs Terraform a data role
+  such as Storage Blob Data Contributor;
+- scripts and tools using `--auth-mode key`, an account key or a SAS signed with one, and Azure
+  Files access without Entra ID role assignments.
+
+To keep an account as it was, opt in on it:
+
+```hcl
+storage_accounts = {
+  "stldouksprd001" = {
+    shared_access_key_enabled       = true
+    default_to_oauth_authentication = false
+  }
+}
+```
+
+Learn's [Prevent Shared Key authorization](https://learn.microsoft.com/azure/storage/common/shared-key-authorization-prevent)
+shows how to check an account's logs for Shared Key requests before turning keys off.
+
+**System-assigned identity.** Every storage account now gets a system-assigned managed identity
+unless `identity` is set. An existing account that had no identity gets an in-place update that adds
+one. To keep an account without one, set `identity = { type = "None" }` on it. An account that
+already sets `identity` plans as it did on 5.1.0.
 
 5.2.0 also checks at plan time what the provider or Azure refused at apply: `identity.type` must be
 `None`, `SystemAssigned`, `UserAssigned` or `"SystemAssigned, UserAssigned"`; `identity_ids` is

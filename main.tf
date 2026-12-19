@@ -1,9 +1,15 @@
 # Storage accounts keyed by name, with the full azurerm_storage_account surface plus optional
 # per-account encryption scopes, blob containers and a lifecycle management policy. Secure defaults:
 # TLS 1.2 minimum, HTTPS only, infrastructure encryption on, anonymous nested access and cross-tenant
-# replication off, a system-assigned managed identity, and a deny-by-default network rule set (Azure
-# services bypass). The resource group is passed by id and parsed. Modern diagnostic logging composes
-# via the diagnostic-settings module, not legacy storage analytics logging.
+# replication off, shared key access off (Microsoft Entra ID only, and the portal's default), a
+# system-assigned managed identity, and a deny-by-default network rule set (Azure services bypass).
+# The resource group is passed by id and parsed. Modern diagnostic logging composes via the
+# diagnostic-settings module, not legacy storage analytics logging.
+#
+# Every call here is a management-plane (ARM) call: the account, its blob and file service properties,
+# encryption scopes, containers by storage_account_id and the management policy. None needs a shared
+# key, so the module plans and applies with keys off and without storage_use_azuread. The provider
+# still lists the keys for the access key outputs, which is a management-plane action too.
 resource "azurerm_storage_account" "this" {
   for_each = var.storage_accounts
 

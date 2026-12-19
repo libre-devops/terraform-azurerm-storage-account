@@ -22,7 +22,7 @@ module "rg" {
 }
 
 # Minimal call: a single storage account with the secure defaults (TLS 1.2, HTTPS only, infrastructure
-# encryption, anonymous access off, deny-by-default network rules).
+# encryption, anonymous access off, shared key access off, deny-by-default network rules).
 module "storage" {
   source = "../../"
 
