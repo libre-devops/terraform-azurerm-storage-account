@@ -95,6 +95,20 @@ output "subscription_id" {
   value       = local.rg.subscription_id
 }
 
+output "table_ids" {
+  description = "Map of \"<account>/<table>\" to the table's resource id."
+  value       = { for k, t in azapi_resource.table : k => t.id }
+}
+
+output "tables" {
+  description = "Map of \"<account>/<table>\" to { id, name, storage_account_id }, for passing a table where its account is needed too."
+  value = { for k, t in azapi_resource.table : k => {
+    id                 = t.id
+    name               = t.name
+    storage_account_id = azurerm_storage_account.this[local.tables[k].account_name].id
+  } }
+}
+
 output "tags" {
   description = "The tags applied to the storage accounts."
   value       = var.tags

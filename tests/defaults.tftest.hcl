@@ -1,8 +1,13 @@
-# Plan-time tests for the module. The azurerm provider is mocked, so no credentials, no
+# Plan-time tests for the module. The azurerm and azapi providers are mocked, so no credentials, no
 # features block, and no cloud calls are needed:
 #   terraform init -backend=false && terraform test
+#
+# The azapi mock does not run azapi's embedded schema validation, so these runs check what the module
+# plans, not whether the installed azapi knows table_api_version.
 
 mock_provider "azurerm" {}
+
+mock_provider "azapi" {}
 
 variables {
   resource_group_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001"
@@ -593,6 +598,215 @@ run "rejects_a_scope_override_without_a_scope" {
   }
 
   expect_failures = [var.storage_accounts]
+}
+
+# Tables are keyed "<account>/<table>" and created through the management plane (an ARM table under
+# the account's default table service), on accounts with shared keys and public network access off.
+run "creates_tables_keyed_by_account_and_name" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst004" = {
+        public_network_access_enabled = false
+        tables = {
+          "ledger"         = {}
+          "IncidentLedger" = {}
+        }
+      }
+      "stldoukstst005" = {
+        secured_by_perimeter = true
+        tables = {
+          "ledger" = {}
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azapi_resource.table) == 3
+    error_message = "Three tables should be planned across the two accounts."
+  }
+
+  assert {
+    condition     = toset(keys(output.table_ids)) == toset(["stldoukstst004/ledger", "stldoukstst004/IncidentLedger", "stldoukstst005/ledger"])
+    error_message = "table_ids should be keyed \"<account>/<table>\", so the same table name on two accounts does not clash."
+  }
+
+  assert {
+    condition     = toset(keys(output.tables)) == toset(keys(output.table_ids))
+    error_message = "tables and table_ids should carry the same keys."
+  }
+
+  assert {
+    condition     = azapi_resource.table["stldoukstst004/IncidentLedger"].name == "IncidentLedger" && output.tables["stldoukstst005/ledger"].name == "ledger"
+    error_message = "A table should take its name from its key, and the tables output should carry it."
+  }
+
+  assert {
+    condition     = azapi_resource.table["stldoukstst004/ledger"].type == "Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01"
+    error_message = "A table should be an ARM table resource at the default table_api_version."
+  }
+
+  assert {
+    condition     = jsonencode(azapi_resource.table["stldoukstst004/ledger"].body) == jsonencode({ properties = {} })
+    error_message = "A table should be created with no properties, so no stored access policy is sent."
+  }
+
+  assert {
+    condition     = azapi_resource.table["stldoukstst004/ledger"].schema_validation_enabled == true
+    error_message = "azapi schema validation should be on by default."
+  }
+
+  assert {
+    condition     = azurerm_storage_account.this["stldoukstst004"].shared_access_key_enabled == false && azurerm_storage_account.this["stldoukstst004"].public_network_access == "Disabled"
+    error_message = "Tables should plan on an account with shared keys and public network access off."
+  }
+}
+
+# On apply (mocked), each table sits under its own account's default table service, and the outputs
+# carry the table's id and its account's id. The accounts get real-shaped ids, so each parent_id is a
+# real table service id.
+run "tables_sit_on_their_account" {
+  command = apply
+
+  variables {
+    storage_accounts = {
+      "stldoukstst004" = { tables = { "ledger" = {} } }
+      "stldoukstst005" = { tables = { "ledger" = {} } }
+    }
+  }
+
+  override_resource {
+    target = azurerm_storage_account.this["stldoukstst004"]
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.Storage/storageAccounts/stldoukstst004" }
+  }
+
+  override_resource {
+    target = azurerm_storage_account.this["stldoukstst005"]
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-001/providers/Microsoft.Storage/storageAccounts/stldoukstst005" }
+  }
+
+  assert {
+    condition     = azapi_resource.table["stldoukstst004/ledger"].parent_id == "${azurerm_storage_account.this["stldoukstst004"].id}/tableServices/default"
+    error_message = "A table should be created under its own account's default table service."
+  }
+
+  assert {
+    condition     = output.tables["stldoukstst005/ledger"].storage_account_id == output.ids["stldoukstst005"]
+    error_message = "The tables output should carry the id of the account the table sits on."
+  }
+
+  assert {
+    condition     = output.table_ids["stldoukstst004/ledger"] == azapi_resource.table["stldoukstst004/ledger"].id && output.tables["stldoukstst004/ledger"].id == output.table_ids["stldoukstst004/ledger"]
+    error_message = "table_ids and tables should carry the table's id."
+  }
+}
+
+# table_api_version and schema_validation_enabled reach the table, so a caller can move to a version
+# newer than its azapi embeds by turning schema validation off.
+run "table_api_version_is_a_variable" {
+  command = plan
+
+  variables {
+    table_api_version         = "2099-01-01"
+    schema_validation_enabled = false
+    storage_accounts          = { "stldoukstst004" = { tables = { "ledger" = {} } } }
+  }
+
+  assert {
+    condition     = azapi_resource.table["stldoukstst004/ledger"].type == "Microsoft.Storage/storageAccounts/tableServices/tables@2099-01-01" && azapi_resource.table["stldoukstst004/ledger"].schema_validation_enabled == false
+    error_message = "table_api_version should set the table's api-version, and schema_validation_enabled should reach the table."
+  }
+}
+
+run "rejects_a_malformed_table_api_version" {
+  command = plan
+
+  variables {
+    table_api_version = "latest"
+  }
+
+  expect_failures = [var.table_api_version]
+}
+
+run "rejects_a_table_name_starting_with_a_digit" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { tables = { "1ledger" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_hyphen_in_a_table_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { tables = { "incident-ledger" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_short_table_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { tables = { "ab" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "rejects_a_long_table_name" {
+  command = plan
+
+  variables {
+    # 64 characters, one over the limit.
+    storage_accounts = { "stbad" = { tables = { "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcd" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+# The pattern allows it, and Azure refuses it in any case.
+run "rejects_the_reserved_table_name" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { tables = { "Tables" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+# Two keys, one table: Azure table names are case-insensitive.
+run "rejects_table_names_that_differ_only_in_case" {
+  command = plan
+
+  variables {
+    storage_accounts = { "stbad" = { tables = { "ledger" = {}, "Ledger" = {} } } }
+  }
+
+  expect_failures = [var.storage_accounts]
+}
+
+run "accepts_the_same_table_name_on_two_accounts" {
+  command = plan
+
+  variables {
+    storage_accounts = {
+      "stldoukstst004" = { tables = { "ledger" = {} } }
+      "stldoukstst005" = { tables = { "Ledger" = {} } }
+    }
+  }
+
+  assert {
+    condition     = length(azapi_resource.table) == 2
+    error_message = "Uniqueness is per account, so the same name on two accounts is two tables."
+  }
 }
 
 run "perimeter_overrides_only_the_selected_account" {

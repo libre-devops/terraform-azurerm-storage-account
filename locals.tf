@@ -36,6 +36,17 @@ locals {
     }
   ]...)
 
+  # Flatten per-account tables to one map keyed "<account>/<table>", the key the tables and table_ids
+  # outputs use.
+  tables = merge([
+    for sa_name, sa in var.storage_accounts : {
+      for t_name, t in sa.tables : "${sa_name}/${t_name}" => merge(t, {
+        account_name = sa_name
+        name         = t_name
+      })
+    }
+  ]...)
+
   # Accounts that declare a management (lifecycle) policy, keyed by account name.
   management_policies = {
     for sa_name, sa in var.storage_accounts : sa_name => sa.management_policy if sa.management_policy != null

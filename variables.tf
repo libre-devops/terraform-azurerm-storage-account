@@ -13,10 +13,23 @@ variable "resource_group_id" {
   }
 }
 
+variable "schema_validation_enabled" {
+  description = <<-EOT
+    Validate each table against the schema embedded in the azapi provider at plan. That schema knows
+    only the api-versions the installed azapi release shipped with, and azapi refuses any other. To set
+    table_api_version to a version newer than your azapi knows, upgrade azapi or set this to false, and
+    ARM checks the request on the PUT instead. The azurerm resources in this module are not affected.
+  EOT
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "storage_accounts" {
   description = <<-EOT
     Storage accounts to create, keyed by account name. Exhaustive azurerm_storage_account surface plus
-    optional per-account encryption_scopes and a management_policy (lifecycle rules).
+    optional per-account encryption_scopes, containers, tables and a management_policy (lifecycle
+    rules).
 
     Secure defaults: min_tls_version TLS1_2, HTTPS only, infrastructure encryption on, anonymous nested
     (blob) access off, cross-tenant replication off, shared key access off with Microsoft Entra ID as the
@@ -67,6 +80,14 @@ variable "storage_accounts" {
     access off, behind a private endpoint, and with shared key access off. container_access_type
     defaults to private; blob or container needs allow_nested_items_to_be_public = true on the account.
     default_encryption_scope may name a scope from encryption_scopes on the same account.
+
+    tables creates tables on the account, keyed by table name (3 to 63 letters and digits, starting with
+    a letter, unique within the account without regard to case, and not the reserved name tables).
+    They are created through the management plane with azapi, so like containers they work with public
+    network access off, behind a private endpoint, with shared key access off and inside a network
+    security perimeter. A table takes no arguments: tables = { "ledger" = {} }. Reading and writing
+    rows is data-plane work for whatever uses the table (an Entra data role such as Storage Table Data
+    Contributor, and a network path to the account).
 
     NOTE: azurerm 5 removed the inline queue_properties and static_website blocks from
     azurerm_storage_account, and their replacements (azurerm_storage_account_queue_properties /
@@ -224,6 +245,11 @@ variable "storage_accounts" {
       encryption_scope_override_enabled = optional(bool)
     })), {})
 
+    # Tables keyed by table name, created through the management plane. A table's only settable ARM
+    # property is its stored access policies, which this module does not manage, so the object is
+    # empty; arguments can be added to it later without a breaking type change.
+    tables = optional(map(object({})), {})
+
     management_policy = optional(object({
       rules = list(object({
         name    = string
@@ -372,6 +398,42 @@ variable "storage_accounts" {
       ]
     ]))
     error_message = "A container's encryption_scope_override_enabled can only be set together with its default_encryption_scope."
+  }
+
+  # Azure's table naming rule, checked here whether or not azapi schema validation is on, plus the
+  # reserved name tables, which the pattern allows and Azure refuses.
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.storage_accounts) : [
+        for name in keys(s.tables) : can(regex("^[A-Za-z][A-Za-z0-9]{2,62}$", name)) && lower(name) != "tables"
+      ]
+    ]))
+    error_message = "Table names must be 3 to 63 letters and digits, starting with a letter, and not the reserved name tables. Rejected: ${join(", ", flatten([for sa, s in var.storage_accounts : [for name in keys(s.tables) : "${sa}/${name}" if !(can(regex("^[A-Za-z][A-Za-z0-9]{2,62}$", name)) && lower(name) != "tables")]]))}."
+  }
+
+  # Table names are case-insensitive in Azure, so two keys that differ only in case would name the
+  # same table.
+  validation {
+    condition = alltrue([
+      for s in values(var.storage_accounts) : length(distinct([for name in keys(s.tables) : lower(name)])) == length(s.tables)
+    ])
+    error_message = "Table names must be unique within an account without regard to case. Rejected accounts: ${join(", ", [for sa, s in var.storage_accounts : sa if length(distinct([for name in keys(s.tables) : lower(name)])) != length(s.tables)])}."
+  }
+}
+
+variable "table_api_version" {
+  description = <<-EOT
+    API version of Microsoft.Storage/storageAccounts/tableServices/tables for the tables. The default is
+    embedded in every azapi release this module accepts, so it passes schema validation on any of them.
+    A newer version needs an azapi release that embeds it, or schema_validation_enabled = false.
+  EOT
+  type        = string
+  default     = "2023-05-01"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$", var.table_api_version))
+    error_message = "table_api_version must be an api-version such as 2023-05-01 or 2025-06-01."
   }
 }
 

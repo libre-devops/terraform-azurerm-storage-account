@@ -14,7 +14,7 @@
 
 # Terraform Azure Storage Account
 
-Storage accounts (full surface) with secure defaults, plus optional encryption scopes, blob containers and lifecycle policies.
+Storage accounts (full surface) with secure defaults, plus optional encryption scopes, blob containers, tables and lifecycle policies.
 
 [![CI](https://github.com/libre-devops/terraform-azurerm-storage-account/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azurerm-storage-account/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azurerm-storage-account?sort=semver&label=release)](https://github.com/libre-devops/terraform-azurerm-storage-account/releases/latest)
@@ -27,7 +27,7 @@ Storage accounts (full surface) with secure defaults, plus optional encryption s
 
 Storage accounts keyed by name, covering the full `azurerm_storage_account` surface (identity, CMK,
 blob/share properties, network rules, routing, SAS policy, immutability, files auth, custom domain) plus
-optional per-account **encryption scopes**, **blob containers** and a **management (lifecycle) policy**. Secure by default:
+optional per-account **encryption scopes**, **blob containers**, **tables** and a **management (lifecycle) policy**. Secure by default:
 **TLS 1.2** minimum, **HTTPS only**, **infrastructure encryption** on, anonymous nested (blob) access and
 **cross-tenant replication** off, **shared key access off** (Microsoft Entra ID only, and the portal's
 default), a **system-assigned managed identity**, and a **deny-by-default network rule set** (Azure
@@ -43,9 +43,9 @@ only for an account that serves something which takes nothing but a key or conne
 as the content share of a Logic App Standard or Functions app built with azurerm.
 
 What runs Terraform needs nothing extra for this module: every call it makes (the account, blob and
-file service properties, encryption scopes, containers by `storage_account_id`, the management
-policy, and listing keys for the outputs) is a management-plane call, which shared key settings do
-not touch. Other azurerm **data-plane** resources on a keys-off account, such as
+file service properties, encryption scopes, containers by `storage_account_id`, tables, the
+management policy, and listing keys for the outputs) is a management-plane call, which shared key
+settings do not touch. Other azurerm **data-plane** resources on a keys-off account, such as
 `azurerm_storage_blob`, `azurerm_storage_account_queue_properties` or
 `azurerm_storage_account_static_website`, need `storage_use_azuread = true` in the provider block
 (or `ARM_STORAGE_USE_AZUREAD=true`) and an Entra data role (for example Storage Blob Data
@@ -76,6 +76,23 @@ access off, behind a private endpoint, and with shared key access off. Container
 `blob` or `container` access needs `allow_nested_items_to_be_public = true` on the account, and the plan
 fails otherwise. The `containers` and `container_ids` outputs are keyed `"<account>/<container>"`.
 
+**Tables** go in each account's `tables` map, keyed by table name: `tables = { "ledger" = {} }`. A
+name is 3 to 63 letters and digits starting with a letter, unique within the account without regard
+to case, and not the reserved name `tables`; the plan fails otherwise. They are created through the
+management plane too, so like containers they need no shared key and no network path to the account,
+and work with public network access off and inside a network security perimeter in Enforced mode.
+Reading and writing rows is still data-plane work for whatever uses the table: an Entra data role
+such as Storage Table Data Contributor, and a network path to the account. The `tables` and
+`table_ids` outputs are keyed `"<account>/<table>"`.
+
+Tables are the one place this module uses the `azure/azapi` provider
+(`Microsoft.Storage/storageAccounts/tableServices/tables`), because azurerm creates a storage table
+through the table data plane, which needs a shared key or a data role, plus a network path to the
+account. `table_api_version` sets the api-version (default `2023-05-01`, which every azapi 2 release
+embeds). azapi checks the table against the schema embedded in the installed release and refuses an
+api-version that release does not know: to use a newer one, upgrade azapi or set
+`schema_validation_enabled = false`, and ARM checks the request instead.
+
 ## Network security perimeter
 
 Set `secured_by_perimeter = true` on an individual account to send
@@ -94,7 +111,7 @@ Existing callers can keep using `public_network_access_enabled`.
 ```hcl
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 5.2"
+  version = "~> 5.4"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -106,12 +123,21 @@ module "storage" {
       network_rules            = { default_action = "Deny", ip_rules = ["203.0.113.0/24"] }
       blob_properties          = { versioning_enabled = true, delete_retention_policy = { days = 7 } }
       containers               = { "deployments" = {} }
+      tables                   = { "ledger" = {} }
     }
   }
 }
 
 # Elsewhere: module.storage.container_ids["stldouksprd001/deployments"]
+# and module.storage.table_ids["stldouksprd001/ledger"]
 ```
+
+## Upgrading from 5.3.0 to 5.4.0
+
+5.4.0 adds the `azure/azapi` provider as a requirement, for tables, so run `terraform init -upgrade`
+once and the lock file gains it. azapi takes its credentials the same way azurerm does (the `ARM_*`
+environment variables or the Azure CLI). Nothing else changes: an account without `tables` plans
+exactly as it did on 5.3.0.
 
 ## Upgrading from 5.1.0 to 5.2.0
 
@@ -194,8 +220,8 @@ explicitly (default `false`), so a plan does not change.
 
 - [`examples/minimal`](./examples/minimal) - a single account with the secure defaults.
 - [`examples/complete`](./examples/complete) - an account with blob versioning and soft-delete, a
-  network allow-list, an encryption scope, a private container sealed to that scope, and a lifecycle
-  management policy, with its metrics shipped to a Log Analytics workspace via the
+  network allow-list, an encryption scope, a private container sealed to that scope, a table, and a
+  lifecycle management policy, with its metrics shipped to a Log Analytics workspace via the
   `diagnostic-settings` module.
 
 ## Developing

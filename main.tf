@@ -1,15 +1,16 @@
 # Storage accounts keyed by name, with the full azurerm_storage_account surface plus optional
-# per-account encryption scopes, blob containers and a lifecycle management policy. Secure defaults:
-# TLS 1.2 minimum, HTTPS only, infrastructure encryption on, anonymous nested access and cross-tenant
-# replication off, shared key access off (Microsoft Entra ID only, and the portal's default), a
-# system-assigned managed identity, and a deny-by-default network rule set (Azure services bypass).
-# The resource group is passed by id and parsed. Modern diagnostic logging composes via the
+# per-account encryption scopes, blob containers, tables and a lifecycle management policy. Secure
+# defaults: TLS 1.2 minimum, HTTPS only, infrastructure encryption on, anonymous nested access and
+# cross-tenant replication off, shared key access off (Microsoft Entra ID only, and the portal's
+# default), a system-assigned managed identity, and a deny-by-default network rule set (Azure services
+# bypass). The resource group is passed by id and parsed. Modern diagnostic logging composes via the
 # diagnostic-settings module, not legacy storage analytics logging.
 #
 # Every call here is a management-plane (ARM) call: the account, its blob and file service properties,
-# encryption scopes, containers by storage_account_id and the management policy. None needs a shared
-# key, so the module plans and applies with keys off and without storage_use_azuread. The provider
-# still lists the keys for the access key outputs, which is a management-plane action too.
+# encryption scopes, containers by storage_account_id, tables through azapi and the management policy.
+# None needs a shared key, so the module plans and applies with keys off and without
+# storage_use_azuread. The provider still lists the keys for the access key outputs, which is a
+# management-plane action too.
 resource "azurerm_storage_account" "this" {
   for_each = var.storage_accounts
 
@@ -234,6 +235,26 @@ resource "azurerm_storage_container" "this" {
 
   # default_encryption_scope may name a scope this module creates on the same account.
   depends_on = [azurerm_storage_encryption_scope.this]
+}
+
+# Tables use azapi because azurerm creates a storage table through the table data plane, which needs a
+# shared key or a data role, plus a network path to the account. This module creates everything
+# through the management plane, so it works with shared key access off, public network access off and
+# inside a network security perimeter in Enforced mode.
+resource "azapi_resource" "table" {
+  for_each = local.tables
+
+  type      = "Microsoft.Storage/storageAccounts/tableServices/tables@${var.table_api_version}"
+  name      = each.value.name
+  parent_id = "${azurerm_storage_account.this[each.value.account_name].id}/tableServices/default"
+
+  # A table's only settable property is signedIdentifiers, its stored access policies, which exist to
+  # back shared access signatures, so none is sent.
+  body = {
+    properties = {}
+  }
+
+  schema_validation_enabled = var.schema_validation_enabled
 }
 
 resource "azurerm_storage_management_policy" "this" {
