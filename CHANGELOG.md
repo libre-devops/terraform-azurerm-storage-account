@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.0]
+
+### Added
+- Terraform policies for the module's secure defaults, in `policies/`, with their tests. They run in an HCP
+  Terraform or Terraform Enterprise policy set and only warn. The module itself is unchanged.
+
 ## [5.4.0]
 
 ### Added

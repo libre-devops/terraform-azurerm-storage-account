@@ -224,6 +224,29 @@ explicitly (default `false`), so a plan does not change.
   lifecycle management policy, with its metrics shipped to a Log Analytics workspace via the
   `diagnostic-settings` module.
 
+## Terraform policy
+
+[`policies`](./policies) holds [Terraform policies](https://developer.hashicorp.com/terraform/policy) for
+the resources this module manages. In an HCP Terraform or Terraform Enterprise policy set they check
+every plan, whichever module or resource block a resource comes from.
+
+| Policy | Resource | What it asks for |
+|--------|----------|------------------|
+| `https_only` | `azurerm_storage_account` | Set `https_traffic_only_enabled` to true, so that the account refuses plain HTTP. |
+| `shared_keys_off` | `azurerm_storage_account` | Set `shared_access_key_enabled` to false, so that only Microsoft Entra ID gives access to the data. |
+| `anonymous_access_off` | `azurerm_storage_account` | Set `allow_nested_items_to_be_public` to false, so that no container can be opened to anonymous readers. This does not close a static website. |
+| `cross_tenant_replication_off` | `azurerm_storage_account` | Set `cross_tenant_replication_enabled` to false, so that blobs cannot be copied to another tenant by a replication rule. |
+| `infrastructure_encryption_on` | `azurerm_storage_account` | Set `infrastructure_encryption_enabled` to true, so that data is encrypted twice at rest. Ignore this for an account already in use, because changing it replaces the account. |
+| `network_denied_by_default` | `azurerm_storage_account` | Set `default_action` to Deny in `network_rules`, or set `public_network_access` to Disabled or SecuredByPerimeter (`public_network_access_enabled` = false or `secured_by_perimeter` = true in the Libre DevOps module). Ignore this if an `azurerm_storage_account_network_rules` resource holds the account's rules. |
+| `container_is_private` | `azurerm_storage_container` | Set `container_access_type` to private, so that anonymous requests cannot read its blobs. |
+
+They warn and never stop a run, and the module works the same without them. To use them, copy the
+folder at a release tag into the repository behind your policy set, and raise `enforcement_level` on
+the ones that should stop a run. They need Terraform 1.17 or later. `just policy` checks them with
+[`tfpolicy`](https://developer.hashicorp.com/terraform/policy/install), and the
+[Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards) say how
+they are written.
+
 ## Developing
 
 Local work needs **PowerShell 7+** and **[`just`](https://github.com/casey/just)**, because the recipes
@@ -233,10 +256,10 @@ just with `brew install just`, or `uv tool add rust-just` then `uv run just <rec
 
 Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
 PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
-`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
-plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
-applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
-Releasing is also `just`:
+`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, `just policy` (the Terraform
+policies and their tests; needs tfpolicy), and `just docs` (the plan/apply/destroy recipes mirror
+the action, including the storage firewall dance; `just e2e` applies an example then always
+destroys it, defaulting to `minimal`, so nothing is left running). Releasing is also `just`:
 `just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
 Terraform Registry picks up the tag.
 
